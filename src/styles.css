@@ -1,0 +1,255 @@
+/* Paper Pull 基礎版面：純白桌面、角落控制、紙下標註列、放大燈箱；不加任何工具列或說明框。
+   對應 index.html；紙疊本體在 styles-paper.css，下載卡在 styles-tray.css。零外部字體／CDN。
+   紙寬（--sheet-w）與紙張暖白（--paper-warm，須與 paperConfig.js 的 PAPER.tintHex 相同）在 :root 改。 */
+
+:root {
+  --canvas: #FFFFFF;
+  --paper-warm: #FCFBF9;
+  --paper-edge: rgba(20, 28, 46, 0.085);
+  --ink: #0A1D4D;
+  --cobalt: #1E4BFF;
+  --muted: #7C879C;
+  --subtle: #A3ACBE;
+  --danger: #E53224;
+  --ease-paper: cubic-bezier(0.22, 1, 0.36, 1);
+  --sans: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --sheet-w: min(392px, calc(100vw - 84px));
+  --sheet-aspect: 0.7048;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+/* 捲軸空間固定保留：抽出第一張卡片讓頁面變長時，紙疊不會左右跳動。 */
+html { scrollbar-gutter: stable; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+button, label { font: inherit; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* 極淡浮動角落控制：不搶戲、不畫頂欄橫線 */
+.corner-tools {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.52;
+  transition: opacity 200ms var(--ease-paper);
+}
+
+.corner-tools:hover,
+.corner-tools:focus-within { opacity: 1; }
+
+.ghost-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 11px;
+  border: 1px solid rgba(10, 29, 77, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease-paper), color 160ms var(--ease-paper), background 160ms var(--ease-paper);
+}
+
+.ghost-pill:hover { border-color: var(--ink); background: #FFFFFF; }
+.ghost-pill.is-accent:hover { border-color: var(--cobalt); color: var(--cobalt); }
+
+/* 純白桌面舞台；overflow: clip 讓 WebGL 出血區超出視窗的部分不產生捲軸。
+   紙疊用「算出來的上邊距」置中而不是 justify-content: center：
+   下方長出下載卡時紙疊位置不動，抽出的紙才能從原地連續飛進縮圖框。 */
+.stage-root {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: max(clamp(40px, 6vh, 68px), calc((100dvh - var(--sheet-w) / var(--sheet-aspect) - 150px) / 2)) 24px 48px;
+  overflow: clip;
+}
+
+.stage-root.is-file-over { background: #F9FAFD; }
+
+.drop-banner {
+  position: fixed;
+  inset: 18px;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--cobalt);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--cobalt);
+  font-size: 15px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-paper);
+}
+
+.stage-root.is-file-over .drop-banner { opacity: 1; }
+
+.status-banner {
+  max-width: var(--sheet-w);
+  width: 100%;
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid rgba(229, 50, 36, 0.35);
+  border-radius: 8px;
+  background: #FFF7F6;
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.desk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 640px;
+}
+
+/* 紙疊下方極簡標註 */
+.meta-bar {
+  width: var(--sheet-w);
+  margin-top: 26px;
+}
+
+.meta-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.doc-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.page-counter { font-size: 13px; color: var(--muted); }
+
+.micro-step {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--subtle);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.35;
+  transition: opacity 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.meta-bar:hover .micro-step,
+.micro-step:focus-visible { opacity: 1; }
+
+.micro-step:hover:not(:disabled) { color: var(--ink); background: rgba(10, 29, 77, 0.05); }
+.micro-step:disabled { opacity: 0.14; cursor: default; }
+
+.pull-hint-btn {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--subtle);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: color 160ms var(--ease-paper);
+}
+
+.pull-hint-btn:hover { color: var(--ink); }
+.pull-hint-btn.is-ready { color: var(--cobalt); font-weight: 600; }
+
+/* 放大細讀燈箱 */
+.zoom-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(20px);
+}
+
+.zoom-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 24px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.zoom-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zoom-canvas-wrap {
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px;
+}
+
+#zoom-canvas {
+  max-width: min(920px, 100%);
+  height: auto;
+  box-shadow:
+    inset 0 0 0 0.5px var(--paper-edge),
+    0 18px 48px rgba(15, 23, 42, 0.12);
+  background: #FFFFFF;
+}
+
+@media (max-width: 600px) {
+  :root { --sheet-w: min(312px, calc(100vw - 68px)); }
+  .corner-tools { top: 10px; right: 12px; opacity: 0.9; }
+  .micro-step { opacity: 0.85; }
+}

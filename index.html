@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Pull — PDF pages should come out like paper</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='14' height='18' fill='%23ffffff' stroke='%230A1D4D' stroke-width='2'/%3E%3Cpath d='M13 8h8m0 0-3-3m3 3-3 3' fill='none' stroke='%231E4BFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./src/styles.css">
+  <link rel="stylesheet" href="./src/styles-paper.css">
+  <link rel="stylesheet" href="./src/styles-tray.css">
+</head>
+<body>
+  <!-- 極淡隱形角落控制：平時低存在感，把 96% 純白桌面還給這疊紙 -->
+  <div class="corner-tools" aria-label="檔案與檢視控制">
+    <button type="button" id="btn-sample" class="ghost-pill" hidden>回範例</button>
+    <button type="button" id="btn-zoom" class="ghost-pill" title="放大細讀 (Z)">放大</button>
+    <label class="ghost-pill is-accent" for="pdf-file-input" title="純瀏覽器本機處理，不上傳伺服器">＋ 載入 PDF</label>
+    <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" hidden>
+  </div>
+
+  <main id="drop-zone" class="stage-root" aria-label="PDF 實體紙疊抽頁桌面">
+    <div class="drop-banner" aria-hidden="true">放開即可在本機載入 PDF（純瀏覽器處理，0 上傳）</div>
+
+    <p id="status-banner" class="status-banner" role="alert" hidden></p>
+
+    <section class="desk" aria-label="實體紙疊">
+      <div id="paper-stack" class="paper-stack" data-mode="idle" data-tabs-open="false">
+        <!-- 紙疊落在桌面的陰影與底緣書頁切面（厚度隨剩餘頁數變化） -->
+        <div class="stack-shadow" aria-hidden="true"></div>
+        <div id="stack-thickness" class="stack-thickness" aria-hidden="true"></div>
+
+        <!-- 右側分頁紙耳：靜止時完全收在紙後，滑鼠移近紙疊右側才柔順滑出 -->
+        <nav id="page-tabs" class="page-tabs" aria-label="頁面索引標籤"></nav>
+
+        <!-- 底頁：翻開或抽走上面那張時露出來的下一頁 -->
+        <div class="sheet sheet-under" aria-hidden="true">
+          <canvas id="under-canvas"></canvas>
+          <div id="under-empty" class="under-empty" hidden>最後一頁</div>
+        </div>
+
+        <!-- 當前紙張（靜止時由這張原生畫布顯示，互動時交給上方的 WebGL 畫布） -->
+        <div id="active-sheet" class="sheet sheet-active" tabindex="0" role="region" aria-label="當前 PDF 紙張：往左拖翻頁、往右拖抽出、雙擊放大">
+          <div id="dom-wrap" class="sheet-clip">
+            <canvas id="sheet-canvas-curr" aria-label="目前顯示的 PDF 頁面" role="img"></canvas>
+            <div id="sheet-loading" class="sheet-loading" hidden>…</div>
+          </div>
+        </div>
+
+        <!-- 互動時接手的透明 WebGL 畫布（四周留出血區，位置與尺寸由程式設定） -->
+        <canvas id="paper-gl" class="paper-gl" aria-hidden="true"></canvas>
+
+        <!-- 黏在活動紙右緣、跟著紙一起被抽出的紙耳 -->
+        <div id="ear-layer" class="ear-layer" aria-hidden="true">
+          <span id="active-ear" class="active-ear mono">01</span>
+        </div>
+
+        <!-- 手指／滑鼠按住蓄力時的微距捏合圈：明顯區分「用力捏住紙」與「輕滑翻書」 -->
+        <span class="pinch-grip" aria-hidden="true"></span>
+      </div>
+
+      <!-- 紙疊正下方極簡資訊：檔名、頁碼與一行手勢提示 -->
+      <div class="meta-bar">
+        <div class="meta-top">
+          <strong id="doc-name" class="doc-name">Feyker Spec 01.pdf</strong>
+          <span class="meta-right">
+            <button type="button" id="btn-prev" class="micro-step" aria-label="上一頁" title="上一頁 (←)">‹</button>
+            <span id="page-counter" class="page-counter mono">01 / 06</span>
+            <button type="button" id="btn-next" class="micro-step" aria-label="下一頁" title="下一頁 (→)">›</button>
+          </span>
+        </div>
+        <button type="button" id="btn-pull-now" class="pull-hint-btn" title="點這裡或按 E 也能抽出本頁">
+          <span id="pull-hint">← 左右輕滑翻書 · 按住半秒捏緊抽出 →</span>
+        </button>
+      </div>
+
+      <!-- 抽出後緊貼紙下的極簡圓角單頁下載卡 -->
+      <section id="tray-section" class="tray-section" aria-label="已抽出的單頁 PDF" hidden>
+        <ul id="tray-list" class="tray-list"></ul>
+        <div id="tray-foot" class="tray-foot" hidden>
+          <button type="button" id="btn-merge-all" class="tray-merge-link">合併下載全部</button>
+          <button type="button" id="btn-clear-tray" class="tray-clear-link">清空</button>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- 高解析放大細讀燈箱 -->
+  <div id="zoom-modal" class="zoom-modal" role="dialog" aria-modal="true" aria-label="高解析度放大檢視" hidden>
+    <div class="zoom-bar">
+      <span id="zoom-label" class="mono">01 / 06</span>
+      <div class="zoom-actions">
+        <button type="button" id="zoom-prev" class="ghost-pill">← 上一頁</button>
+        <button type="button" id="zoom-next" class="ghost-pill">下一頁 →</button>
+        <button type="button" id="zoom-pull" class="ghost-pill is-accent">抽出此頁</button>
+        <button type="button" id="zoom-close" class="ghost-pill" aria-label="關閉放大檢視">關閉</button>
+      </div>
+    </div>
+    <div class="zoom-canvas-wrap">
+      <canvas id="zoom-canvas"></canvas>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

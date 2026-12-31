@@ -1,0 +1,276 @@
+/* 紙疊本體：桌面陰影、書頁切面刃紋、底頁、當前紙張、WebGL 出血畫布、黏紙紙耳與右側紙耳索引。
+   對應 index.html 的 #paper-stack；data-mode（idle／pinch／pull／turn）由 src/paperStage.js 切換。
+   切面厚度 --stack-depth 由 src/main.js 依剩餘頁數設定；紙耳滑出 220ms 在 .page-tab 改。 */
+
+/* 紙疊容器（右側預留不可見熱區讓滑鼠移近就展開紙耳）；pan-y 把垂直捲動留給瀏覽器 */
+.paper-stack {
+  position: relative;
+  width: var(--sheet-w);
+  aspect-ratio: var(--sheet-aspect);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+
+.paper-stack::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 44px;
+  z-index: 1;
+}
+
+/* 整疊紙落在桌面的漫射陰影：獨立一層常駐，當前紙張交給 WebGL 時它不會跟著消失 */
+.stack-shadow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform: translateY(var(--stack-depth, 6px));
+  box-shadow:
+    0 22px 46px rgba(15, 23, 42, 0.11),
+    0 6px 14px rgba(15, 23, 42, 0.06);
+  transition: transform 260ms var(--ease-paper);
+}
+
+/* 書頁切面刃紋：1–1.5px 明暗交替的裁紙層次，上緣微亮、貼桌處微暗；越翻越薄 */
+.stack-thickness {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: var(--stack-depth, 6px);
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 0 0 1.5px 1.5px;
+  background:
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.08), transparent 40%, rgba(15, 23, 42, 0.14)),
+    linear-gradient(to right, rgba(15, 23, 42, 0.07), transparent 3px, transparent calc(100% - 3px), rgba(15, 23, 42, 0.07)),
+    repeating-linear-gradient(
+      to bottom,
+      #FAF9F5 0px, #FAF9F5 1px,
+      #ECE9E1 1px, #ECE9E1 1.5px,
+      #F5F3EC 1.5px, #F5F3EC 2.5px,
+      #E2DFD6 2.5px, #E2DFD6 3px
+    );
+  transition: height 260ms var(--ease-paper);
+}
+
+/* 紙張共構：直角、微暖紙色；髮絲紙緣畫在內容之上（::after），不用任何藍色框 */
+.sheet { position: absolute; inset: 0; }
+.sheet canvas { display: block; width: 100%; height: 100%; }
+
+.sheet-under {
+  z-index: 1;
+  overflow: hidden;
+  background: var(--paper-warm);
+}
+
+.sheet-under::after,
+.sheet-clip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 0.5px var(--paper-edge);
+}
+
+.under-empty {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--subtle);
+  font-size: 12.5px;
+  font-family: var(--mono);
+  background: #F8F7F4;
+}
+
+/* 當前紙張外殼本身透明且永遠可接收指標；真正的紙面是裡面的 .sheet-clip（靜止）或 WebGL（互動） */
+.sheet-active {
+  z-index: 3;
+  cursor: grab;
+  transform-origin: 50% 50%;
+  transition: transform 300ms var(--ease-paper);
+}
+
+.paper-stack:not([data-mode="idle"]) .sheet-active {
+  cursor: grabbing;
+  transition: none;
+}
+
+/* 焦點框只在真的按過 Tab 之後才出現；用滑鼠點過紙再按方向鍵，不會冒出藍框。 */
+.sheet-active:focus { outline: none; }
+.kb-intent .sheet-active:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 4px;
+}
+
+.sheet-clip {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper-warm);
+}
+
+.sheet-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgba(252, 251, 249, 0.85);
+  color: var(--subtle);
+  font-size: 13px;
+  font-family: var(--mono);
+}
+
+/* 透明 WebGL 覆蓋層：靠 visibility 與 DOM 紙面 0ms 交換，絕不做 opacity 淡入淡出 */
+.paper-gl {
+  position: absolute;
+  z-index: 4;
+  display: block;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* 紙耳圖層與紙張同大，套用與紙身相同的位移／旋轉矩陣，所以紙耳黏在紙緣一起被抽出 */
+.ear-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+
+.active-ear {
+  position: absolute;
+  left: calc(100% - 1px);
+  top: var(--ear-top, 26px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 32px;
+  border-radius: 0 5px 5px 0;
+  background: var(--paper-warm);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  box-shadow:
+    inset -0.5px 0.5px 0 var(--paper-edge),
+    inset 0 -0.5px 0 var(--paper-edge),
+    4px 3px 10px rgba(15, 23, 42, 0.08);
+  opacity: 0;
+  transform: translateX(-6px);
+  transition: opacity 120ms ease, transform 180ms var(--ease-paper);
+}
+
+.paper-stack[data-mode="pinch"] .active-ear,
+.paper-stack[data-mode="pull"] .active-ear {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* 右側紙耳索引：靜止完全收在紙後，滑鼠移近紙疊右側才柔順探出 */
+.page-tabs {
+  position: absolute;
+  top: 24px;
+  bottom: 24px;
+  left: calc(100% - 1px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.page-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 5px 5px 0;
+  background: #F4F3EE;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateX(-28px);
+  box-shadow:
+    inset -0.5px 0.5px 0 rgba(20, 28, 46, 0.1),
+    inset 0 -0.5px 0 rgba(20, 28, 46, 0.1),
+    2px 2px 6px rgba(15, 23, 42, 0.05);
+  transition: transform 220ms var(--ease-paper), opacity 180ms ease, background 150ms ease, color 150ms ease;
+}
+
+.paper-stack:hover .page-tab,
+.paper-stack:focus-within .page-tab,
+.paper-stack[data-tabs-open="true"] .page-tab {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.page-tab:hover {
+  transform: translateX(4px) !important;
+  background: var(--paper-warm);
+  color: var(--ink);
+}
+
+.page-tab.is-active {
+  background: var(--paper-warm);
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.page-tab.is-extracted::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--cobalt);
+}
+
+.page-tab-gap {
+  width: 28px;
+  text-align: center;
+  color: var(--subtle);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 12px;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.paper-stack:hover .page-tab-gap,
+.paper-stack:focus-within .page-tab-gap,
+.paper-stack[data-tabs-open="true"] .page-tab-gap { opacity: 0.7; }
+
+/* 一碰紙就藏起背面整排紙耳，只留長在紙上的那片 .active-ear 跟著紙走 */
+.paper-stack:not([data-mode="idle"]) .page-tabs {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 90ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-active,
+  .stack-shadow,
+  .stack-thickness,
+  .page-tab,
+  .active-ear {
+    transition: none !important;
+  }
+}
